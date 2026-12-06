@@ -3,7 +3,8 @@
   const sectionNames = { daily: "日常", shelf: "书影游", research: "研究", about: "关于" };
   const types = { book: "书籍", film: "影视", game: "游戏" };
   const home = document.getElementById("main-content");
-  const entries = window.journalExamples;
+  let entries = [];
+  let loading = true;
   let filter = "all";
   function el(tag, cls, value) {
     const node = document.createElement(tag);
@@ -38,12 +39,12 @@
     return node;
   }
   function imagePath(ref) {
-    return typeof ref === "string" && ref.startsWith("./assets/") ? ref : "";
+    return typeof ref === "string" && (ref.startsWith("./assets/") || ref.startsWith("data:image/jpeg;base64,")) ? ref : "";
   }
   function img(entry, css, eager = false) {
     const node = el("img", css);
     node.src = imagePath(entry.image);
-    node.alt = entry.id === "alley" ? "梧桐树影落在老街砖墙和停靠的自行车上" : "";
+    node.alt = entry.image === "./assets/alley.jpg" ? "梧桐树影落在老街砖墙和停靠的自行车上" : "";
     node.loading = eager ? "eager" : "lazy";
     node.decoding = "async";
     return node;
@@ -126,8 +127,9 @@
   function back(section) { return link("返回"+sectionNames[section],path(section),"back"); }
   function detail(e) {
     home.append(bar(back(e.section)));
-    const wrap=el("article",e.section === "shelf" ? "detail detail-work" : "detail detail-story");
-    if(e.section === "shelf" && imagePath(e.image)) wrap.append(img(e,"detail-cover",true));
+    const hasCover=e.section === "shelf" && imagePath(e.image);
+    const wrap=el("article",hasCover ? "detail detail-work" : "detail detail-story");
+    if(hasCover) wrap.append(img(e,"detail-cover",true));
     const words=el("div","detail-words"), meta=metadata(e,true);
     if(e.section === "shelf") meta.prepend(el("span","topic",types[e.category]));
     words.append(meta,el("h2","detail-title",e.title),el("p","detail-note",e.note));
@@ -151,7 +153,8 @@
       ["shelf","书影游","一本书、一部影视作品、一款游戏，都有放下它之后想记住的东西。"],
       ["research","研究","把一个问题写下来，留住思路慢慢清楚的过程。"]
     ]) {const line=el("div","about-row");line.append(link(title,path(section)),el("p","",note));article.append(line);}
-    article.append(el("p","about-fine","带「示例」的条目展示记录方式。示例封面为主题插画。"));
+    if (entries.some(entry => entry.sample))
+      article.append(el("p","about-fine","带「示例」的条目展示记录方式。示例封面为主题插画。"));
     home.append(article);
   }
   function render() {
@@ -160,6 +163,13 @@
     document.getElementById("section-heading").href=path(section);
     document.querySelectorAll("[data-nav]").forEach(a=>{if(a.dataset.nav===section)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
     home.replaceChildren(); home.dataset.section=section;
+    if (loading && section !== "about") {
+      document.title = sectionNames[section] + " · 手记";
+      home.setAttribute("aria-busy", "true");
+      home.append(el("p", "empty", "正在读取手记…"));
+      return;
+    }
+    home.removeAttribute("aria-busy");
     const found=id&&entries.find(e=>e.id===id && e.section===section);
     document.title=(found?found.title+" · ":"")+sectionNames[section]+" · 手记";
     if(found) detail(found);
@@ -168,10 +178,27 @@
   }
   document.querySelector(".skip").addEventListener("click",e=>{e.preventDefault();home.focus();});
   document.getElementById("to-top").onclick=()=>{window.scrollTo({top:0,behavior:"instant"});document.getElementById("section-heading").focus({preventScroll:true});};
-  window.addEventListener("hashchange", () => {
+  const listOffsets = new Map();
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  window.addEventListener("hashchange", event => {
+    const [oldSection = "daily", oldId] = new URL(event.oldURL).hash.slice(1).split("/").filter(Boolean);
+    const {section, id} = route();
+    if (!oldId) listOffsets.set(oldSection, window.scrollY);
+    const listY = !id && oldId && section === oldSection ? (listOffsets.get(section) || 0) : 0;
     render();
     home.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    window.scrollTo(0, listY);
   });
   render();
+  window.PublicJournalBatches.load().then(({ entries: published, warnings }) => {
+    const actual = published.filter(entry => !entry.sample);
+    entries = actual.length ? actual : window.journalExamples;
+    if (warnings.length) {
+      const status = document.getElementById("publication-status");
+      status.textContent = warnings.join(" ");
+      status.hidden = false;
+    }
+    loading = false;
+    render();
+  });
 })();

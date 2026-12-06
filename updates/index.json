@@ -1,0 +1,16 @@
+---
+layout: null
+---
+{%- assign files = site.static_files | sort: "path" -%}
+[
+{%- assign first = true -%}
+{%- for file in files -%}
+  {%- assign directory = file.path | split: "/" -%}
+  {%- assign filename = directory | last -%}
+  {%- assign prefix = filename | slice: 0, 8 -%}
+  {%- if directory.size == 3 and directory[1] == "updates" and prefix == "journal-" and file.extname == ".json" -%}
+    {%- unless first -%},{%- endunless -%}{{ filename | jsonify }}
+    {%- assign first = false -%}
+  {%- endif -%}
+{%- endfor -%}
+]
